@@ -7,6 +7,7 @@ import {
   Clock,
   Flame,
   HeartHandshake,
+  Gift,
   LogOut,
   Minus,
   Phone,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { categories, formatINR, products } from '@/data/products';
 import { useFrustration } from '@/context/FrustrationContext';
+import { ProductDetailPage } from '@/pages/ProductDetailPage';
 import type { CartItem, Product } from '@/types';
 
 type SortMode = 'featured' | 'price-desc' | 'price-asc' | 'rating';
@@ -155,9 +157,20 @@ export function StorefrontPage() {
     phoneNumber,
     mazeAttempts,
     rotarySlips,
-    keyboardMisclicks,
+    passwordTugFailures,
     tosViolations,
     shyButtonDodges,
+    plinkoDrops,
+    fanNudges,
+    warrantyDeclineAttempts,
+    couponAttempts,
+    incrementWarrantyDeclineAttempts,
+    incrementCouponAttempts,
+    productViewCounts,
+    incrementProductView,
+    assignedGender,
+    couponScamTriggered,
+    markCouponScamTriggered,
     totalFrustrationEvents,
     elapsedLoginSeconds,
     resetSession,
@@ -181,6 +194,16 @@ export function StorefrontPage() {
 
   const [surgeTicks, setSurgeTicks] = useState(0);
   const [nextSurgeIn, setNextSurgeIn] = useState(5);
+  const [saleSeconds, setSaleSeconds] = useState(59);
+  const [saleCycles, setSaleCycles] = useState(0);
+  const [viewerToast, setViewerToast] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [couponMessage, setCouponMessage] = useState('');
+  const [couponToastVisible, setCouponToastVisible] = useState(false);
+  const [careSelected, setCareSelected] = useState(true);
+  const [careChallenge, setCareChallenge] = useState(false);
+  const [careAnswer, setCareAnswer] = useState('');
+  const [careError, setCareError] = useState('');
 
   const [phoneRevealed, setPhoneRevealed] = useState(false);
   const [showPhoneModal, setShowPhoneModal] = useState(false);
@@ -197,9 +220,60 @@ export function StorefrontPage() {
     items: { name: string; qty: number; unitPrice: number }[];
     surgeBonusPaid: number;
     convenienceDiscomfortFee: number;
+    demographicTax: number;
+    careFee: number;
+    couponFee: number;
+    saleCycles: number;
+    plinkoDrops: number;
+    fanNudges: number;
+    warrantyDeclineAttempts: number;
+    couponAttempts: number;
+    assignedGender: string;
+    couponScamTriggered: boolean;
     grandTotal: number;
   } | null>(null);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
+  const [selectedProductId, setSelectedProductId] = useState(() => new URLSearchParams(window.location.search).get('product'));
+  const initialDetailCounted = useRef(false);
+
+  useEffect(() => {
+    if (!initialDetailCounted.current) {
+      initialDetailCounted.current = true;
+      if (selectedProductId && products.some((product) => product.id === selectedProductId)) incrementProductView(selectedProductId);
+    }
+    const handlePop = () => {
+      const id = new URLSearchParams(window.location.search).get('product');
+      const validId = products.some((product) => product.id === id) ? id : null;
+      setSelectedProductId(validId);
+      if (validId) incrementProductView(validId);
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, [incrementProductView, selectedProductId]);
+
+  useEffect(() => {
+    if (!couponToastVisible) return;
+    const timer = window.setTimeout(() => setCouponToastVisible(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [couponToastVisible]);
+
+  const openProduct = (productId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('product', productId);
+    window.history.pushState({}, '', url);
+    setSelectedProductId(productId);
+    incrementProductView(productId);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+  const backToCatalog = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('product');
+    window.history.replaceState({}, '', url);
+    setSelectedProductId(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+  const restartSession = () => { backToCatalog(); resetSession(); };
+  const selectedProduct = products.find((product) => product.id === selectedProductId);
 
   // Surge pricing: +₹10 every 5 seconds of hesitation
   useEffect(() => {
@@ -215,8 +289,34 @@ export function StorefrontPage() {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setSaleSeconds((seconds) => {
+      if (seconds <= 1) { setSaleCycles((cycles) => cycles + 1); return 59; }
+      return seconds - 1;
+    }), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const names = ['Rahul from Prayagraj', 'Ananya from Mumbai', 'A confused intern from Delhi', 'Someone near you'];
+    const id = window.setInterval(() => {
+      const name = names[Math.floor(Math.random() * names.length)];
+      const item = products[Math.floor(Math.random() * products.length)].name;
+      setViewerToast(`${name} just panic-bought ${item}!`);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!viewerToast) return;
+    const id = window.setTimeout(() => setViewerToast(''), 4300);
+    return () => window.clearTimeout(id);
+  }, [viewerToast]);
+
   const surgeAmount = surgeTicks * 10;
-  const priceFor = (product: Product) => product.basePrice + surgeAmount;
+  const priceFor = (product: Product) => Math.round(product.basePrice * Math.pow(1.05, saleCycles)) + surgeAmount + (productViewCounts?.[product.id] ?? 0) * 25;
+  const demographicTax = assignedGender === 'Female' ? 99 : assignedGender === 'Male' ? 49 : 99;
+  const careFee = careSelected ? 299 : 0;
 
   const mostExpensiveProduct = useMemo(() => {
     return products.reduce((best, curr) => (curr.basePrice > best.basePrice ? curr : best), products[0]);
@@ -281,14 +381,26 @@ export function StorefrontPage() {
   const cheapConfirmedActive = holdingCheap || cheapGraceUntil > Date.now();
 
   const handleSortChange = (next: SortMode) => {
-    if (next === 'price-asc' && !cheapConfirmedActive) {
-      setSortMode('price-desc');
+    if (next === 'price-asc') {
       setShowCheapConfirm(true);
-      setSortNotice(
-        'Sort reversed to High to Low! Hold down "Confirm I Am Cheap" to view budget items.'
-      );
+      if (!cheapConfirmedActive) {
+        setSortMode('price-desc');
+        setSortNotice(
+          'Sort reversed to High to Low! Hold down "Confirm I Am Cheap" to view budget items.'
+        );
+      } else {
+        setSortMode('price-asc');
+        setSortNotice(null);
+      }
       return;
     }
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setShowCheapConfirm(false);
+    setHoldingCheap(false);
+    setCheapGraceUntil(0);
     setSortNotice(null);
     setSortMode(next);
   };
@@ -346,14 +458,28 @@ export function StorefrontPage() {
     const prod = products.find((p) => p.id === item.productId);
     return sum + (prod ? priceFor(prod) * item.quantity : 0);
   }, 0);
+  const couponFee = couponScamTriggered ? Math.round(cartSubtotal * 0.5) : 0;
+  const cartTotal = cartSubtotal + 49 + demographicTax + careFee + couponFee;
 
-  const addToCart = (productId: string) => {
+  const applyCoupon = () => {
+    if (couponScamTriggered) return;
+    incrementCouponAttempts();
+    if (couponInput.trim().toUpperCase() === 'SCAM2026') {
+      markCouponScamTriggered();
+      setCouponMessage('🎉 Success! Promo code SCAM2026 applied: +50% ADDED to your total!');
+      setCouponToastVisible(true);
+    } else {
+      setCouponMessage('Code rejected. Our discounts are extremely exclusive.');
+    }
+  };
+
+  const addToCart = (productId: string, quantity = 1) => {
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === productId);
       if (existing) {
-        return prev.map((i) => (i.productId === productId ? { ...i, quantity: i.quantity + 1 } : i));
+        return prev.map((i) => (i.productId === productId ? { ...i, quantity: i.quantity + quantity } : i));
       }
-      return [...prev, { productId, quantity: 1 }];
+      return [...prev, { productId, quantity }];
     });
     setAddedFeedbackId(productId);
     setTimeout(() => setAddedFeedbackId((curr) => (curr === productId ? null : curr)), 1100);
@@ -399,13 +525,23 @@ export function StorefrontPage() {
 
     const convenienceDiscomfortFee = 49;
     const surgeBonusPaid = lineItems.reduce((sum, i) => sum + surgeAmount * i.qty, 0);
-    const grandTotal = cartSubtotal + convenienceDiscomfortFee;
+    const grandTotal = cartTotal;
 
     setReceiptData({
       orderId: `SCAM-${Math.floor(100000 + Math.random() * 900000)}`,
       items: lineItems,
       surgeBonusPaid,
       convenienceDiscomfortFee,
+      demographicTax,
+      careFee,
+      couponFee,
+      saleCycles,
+      plinkoDrops,
+      fanNudges,
+      warrantyDeclineAttempts,
+      couponAttempts,
+      assignedGender: assignedGender || 'Unassigned',
+      couponScamTriggered,
       grandTotal,
     });
     setCart([]);
@@ -431,6 +567,9 @@ export function StorefrontPage() {
 
       {/* Hostile Navbar */}
       <header className="sticky top-0 z-40 bg-[#232F3E] text-white shadow-md">
+        <div className="border-b border-amber-300/30 bg-gradient-to-r from-[#a50f35] via-[#d02343] to-[#a50f35] px-3 py-2 text-center text-xs font-black tracking-wide text-white shadow-inner sm:text-sm">
+          ⚡ SCAMAZON PRIME CHAOS SALE ENDS IN 00:{String(saleSeconds).padStart(2, '0')} <span className="ml-2 rounded bg-white/20 px-2 py-0.5 text-[10px]">{saleCycles > 0 ? `ROUND ${saleCycles + 1} • PRICES +${Math.round((Math.pow(1.05, saleCycles) - 1) * 100)}%` : 'TODAY ONLY, REPEATEDLY'}</span>
+        </div>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-3 py-2.5 sm:px-4">
           <button
             type="button"
@@ -440,6 +579,7 @@ export function StorefrontPage() {
               setEffectiveSearch('');
               setAutocorrectBanner(null);
               setBypassAutocorrect(false);
+              backToCatalog();
             }}
             className="flex shrink-0 items-center gap-2 rounded px-1.5 py-1 hover:outline hover:outline-1 hover:outline-white/60"
           >
@@ -530,6 +670,7 @@ export function StorefrontPage() {
             <span className="hidden items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-bold text-emerald-300 lg:inline-flex">
               <Award size={12} /> {assignedAgeBracket}
             </span>
+            <span className="inline-flex items-center gap-1 rounded border border-purple-400/40 bg-purple-950/60 px-2.5 py-1 text-[11px] font-bold text-purple-200">⚪ Gravity: {assignedGender || 'Unknown'}</span>
           </div>
 
           <button
@@ -548,7 +689,7 @@ export function StorefrontPage() {
 
           <button
             type="button"
-            onClick={resetSession}
+            onClick={restartSession}
             title="Reset demo & lock back to Login Gate"
             className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-1 text-[11px] text-gray-200 hover:bg-[#37475A]"
           >
@@ -564,7 +705,7 @@ export function StorefrontPage() {
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setSelectedCategory(cat)}
+                  onClick={() => { setSelectedCategory(cat); if (selectedProduct) backToCatalog(); }}
                   className={`shrink-0 rounded px-2.5 py-1 font-medium transition-colors ${
                     selectedCategory === cat
                       ? 'bg-[#FF9900] font-bold text-[#131A22]'
@@ -588,18 +729,40 @@ export function StorefrontPage() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-3 py-4 sm:px-4">
+        {selectedProduct ? (
+          <ProductDetailPage
+            key={selectedProduct.id}
+            product={selectedProduct}
+            price={priceFor(selectedProduct)}
+            surgeAmount={surgeAmount}
+            nextSurgeIn={nextSurgeIn}
+            viewCount={productViewCounts?.[selectedProduct.id] ?? 0}
+            cartCount={cartCount}
+            onBack={backToCatalog}
+            onAddToCart={(quantity) => addToCart(selectedProduct.id, quantity)}
+            onBuyNow={(quantity) => { addToCart(selectedProduct.id, quantity); setCartOpen(true); }}
+          />
+        ) : (
+        <>
         {/* Hero Banner */}
-        <section className="rounded-sm bg-gradient-to-b from-[#B2DEFE] via-[#C7E9FC] to-gray-100 px-5 py-6 text-center shadow-sm">
-          <span className="inline-block rounded-sm bg-[#CC0C39] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white">
+        <section className="relative overflow-hidden rounded-lg border border-sky-200 bg-gradient-to-r from-[#c8ecff] via-[#f7fbff] to-[#ffe2ac] px-5 py-8 text-center shadow-md sm:py-10">
+          <div className="absolute -left-10 -top-16 h-44 w-44 rounded-full bg-white/40 blur-2xl" />
+          <div className="absolute -bottom-16 right-0 h-40 w-40 rounded-full bg-amber-300/40 blur-2xl" />
+          <span className="relative inline-block rounded-full bg-[#CC0C39] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow">
             Welcome, {assignedAgeBracket} • Login Trauma Score: {totalFrustrationEvents}
           </span>
-          <h1 className="mt-2 text-2xl font-extrabold text-gray-900 sm:text-4xl">
+          <h1 className="relative mt-3 text-3xl font-black tracking-tight text-[#172a42] sm:text-5xl">
             The Big Billion Regrets Sale
           </h1>
-          <p className="mt-1 text-xs text-gray-800 sm:text-sm">
+          <p className="relative mx-auto mt-3 max-w-2xl text-xs text-gray-700 sm:text-sm">
             Congratulations on surviving the gate in {formatDuration(elapsedLoginSeconds)}. Buy fast—every 5 seconds
             of hesitation adds ₹10 to every item.
           </p>
+          <div className="relative mt-5 flex flex-wrap justify-center gap-2 text-[11px] font-bold">
+            <span className="rounded-full bg-white/85 px-3 py-1.5 text-[#007185] shadow-sm">✓ Prime-ish delivery</span>
+            <span className="rounded-full bg-white/85 px-3 py-1.5 text-[#a50f35] shadow-sm">⚡ Prices expire every minute</span>
+            <span className="rounded-full bg-white/85 px-3 py-1.5 text-purple-800 shadow-sm">◉ Personalized for {assignedGender || 'you'}</span>
+          </div>
         </section>
 
         {/* Product Grid */}
@@ -703,20 +866,18 @@ export function StorefrontPage() {
                 return (
                   <article
                     key={product.id}
-                    className="flex flex-col rounded-sm border border-gray-200 bg-white p-3.5 shadow-sm transition-shadow hover:shadow-md"
+                    className="flex flex-col rounded-lg border border-gray-200 bg-white p-3.5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-amber-300 hover:shadow-xl"
                   >
-                    <div className="relative flex h-36 items-center justify-center rounded-sm border border-gray-100 bg-gradient-to-b from-gray-50 to-gray-100">
+                    <button type="button" onClick={() => openProduct(product.id)} aria-label={`View details for ${product.name}`} className="relative flex h-36 w-full items-center justify-center rounded-md border border-gray-100 bg-gradient-to-br from-slate-50 via-white to-sky-50 transition-colors hover:border-amber-400 hover:bg-amber-50">
                       {product.badge && (
                         <span className="absolute left-2 top-2 rounded-sm bg-[#CC0C39] px-1.5 py-0.5 text-[10px] font-bold text-white">
                           {product.badge}
                         </span>
                       )}
-                      <Icon size={56} strokeWidth={1.3} className={product.iconClass} />
-                    </div>
+                      <Icon size={56} strokeWidth={1.3} className={`drop-shadow-md ${product.iconClass}`} />
+                    </button>
 
-                    <h3 className="mt-3 line-clamp-2 text-sm font-bold leading-snug text-gray-900">
-                      {product.name}
-                    </h3>
+                    <h3 className="mt-3 line-clamp-2 text-sm font-bold leading-snug text-gray-900"><button type="button" onClick={() => openProduct(product.id)} className="text-left hover:text-[#C7511F] hover:underline">{product.name}</button></h3>
 
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <RatingStars rating={product.rating} />
@@ -749,7 +910,7 @@ export function StorefrontPage() {
 
                     <button
                       type="button"
-                      onClick={() => addToCart(product.id)}
+                      onClick={(event) => { event.stopPropagation(); addToCart(product.id); }}
                       className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold transition-all active:scale-[0.98] ${
                         justAdded
                           ? 'bg-emerald-500 text-white'
@@ -770,6 +931,8 @@ export function StorefrontPage() {
             </div>
           )}
         </section>
+        </>
+        )}
       </main>
 
       {/* Footer */}
@@ -779,6 +942,20 @@ export function StorefrontPage() {
           All surge taxes, guilt modals, and emotional telemetry are 100% deterministic.
         </p>
       </footer>
+
+      {viewerToast && !receiptData && (
+        <div role="status" className="fixed bottom-4 left-4 z-30 max-w-xs rounded-lg border border-emerald-300 bg-white/95 p-3 text-xs font-semibold text-slate-800 shadow-2xl backdrop-blur">
+          <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-emerald-700">● Live customer activity</span>
+          {viewerToast}
+        </div>
+      )}
+      {couponToastVisible && couponScamTriggered && couponMessage && cartOpen && !receiptData && (
+        <div role="status" className="fixed right-4 top-20 z-50 w-72 overflow-hidden rounded-lg border-2 border-emerald-400 bg-emerald-50 p-4 pr-9 text-xs font-extrabold text-emerald-900 shadow-2xl transition-opacity duration-300">
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <span key={i} className="coupon-confetti absolute top-0 h-2 w-1.5" style={{ left: `${5 + i * 7}%`, backgroundColor: ['#f59e0b', '#10b981', '#ec4899', '#3b82f6'][i % 4], animationDelay: `${(i % 5) * 0.13}s` }} />)}</div>
+          <span className="relative">🎉 {couponMessage}</span>
+          <button type="button" onClick={() => setCouponToastVisible(false)} aria-label="Dismiss promo notification" className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-200 text-base font-bold leading-none text-emerald-950 hover:bg-emerald-300">×</button>
+        </div>
+      )}
 
       {/* Floating Cart Bar when items exist */}
       {cartCount > 0 && !cartOpen && (
@@ -867,6 +1044,26 @@ export function StorefrontPage() {
 
             {cart.length > 0 && (
               <div className="border-t border-gray-200 bg-gray-50 p-4">
+                <div className="mb-3 rounded-lg border border-amber-200 bg-white p-3 shadow-sm">
+                  <label htmlFor="promo-code" className="flex items-center gap-1 text-xs font-extrabold text-slate-900"><Gift size={14} className="text-[#CC0C39]" /> Apply Promo Code</label>
+                  <p className="mb-2 mt-0.5 text-[11px] text-slate-500">Try code SCAM2026 for 50% off!</p>
+                  <div className="flex gap-2">
+                    <input id="promo-code" value={couponInput} disabled={couponScamTriggered} onChange={(e) => setCouponInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyCoupon(); }} placeholder="Enter code" className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1.5 text-xs outline-none focus:border-amber-500 disabled:bg-emerald-50" />
+                    <button type="button" disabled={couponScamTriggered} onClick={applyCoupon} className="rounded bg-[#232F3E] px-3 text-xs font-bold text-white disabled:bg-emerald-700">{couponScamTriggered ? 'Applied ✓' : 'Apply'}</button>
+                  </div>
+                  {couponMessage && <p role="status" className={`mt-2 rounded p-2 text-xs font-bold ${couponScamTriggered ? 'bg-emerald-100 text-emerald-900' : 'bg-red-50 text-red-800'}`}>{couponScamTriggered && <span className="mr-1">🎉 ✦ 🎊 ✦</span>}{couponMessage}</p>}
+                </div>
+                <div className="mb-3 rounded-lg border border-purple-200 bg-purple-50 p-3 text-xs">
+                  <label className="flex cursor-pointer items-start gap-2 font-bold text-slate-900">
+                    <input type="checkbox" checked={careSelected} onChange={() => { if (careSelected) { incrementWarrantyDeclineAttempts(); setCareChallenge(true); setCareError(''); } else setCareSelected(true); }} className="mt-0.5 h-4 w-4 accent-purple-700" />
+                    <span>Scamazon Care+ Extended Warranty for Non-Functional Items (₹299)<span className="block pt-0.5 text-[10px] font-normal text-slate-500">Pre-selected for your peace of mind. Declining requires a quick safety check.</span></span>
+                  </label>
+                  {careChallenge && careSelected && <div className="mt-2 rounded border border-purple-300 bg-white p-2">
+                    <label htmlFor="care-math" className="block text-[11px] font-bold">To decline, solve: 7 + 5 = ?</label>
+                    <div className="mt-1 flex gap-2"><input id="care-math" type="text" inputMode="numeric" value={careAnswer} onChange={(e) => setCareAnswer(e.target.value)} className="w-20 rounded border border-slate-300 px-2 py-1" /><button type="button" onClick={() => { incrementWarrantyDeclineAttempts(); if (careAnswer.trim() === '12') { setCareSelected(false); setCareChallenge(false); setCareError(''); } else setCareError('Incorrect. The warranty remains lovingly attached.'); }} className="rounded bg-purple-700 px-2 py-1 font-bold text-white">Confirm decline</button></div>
+                    {careError && <p className="mt-1 text-[11px] text-red-700">{careError}</p>}
+                  </div>}
+                </div>
                 <div className="mb-1 flex justify-between text-xs text-gray-600">
                   <span>Items Subtotal (incl. surge)</span>
                   <span>{formatINR(cartSubtotal)}</span>
@@ -875,9 +1072,12 @@ export function StorefrontPage() {
                   <span>Convenience Discomfort Fee</span>
                   <span>₹49</span>
                 </div>
+                <div className="mb-1 flex justify-between gap-2 text-xs text-purple-800"><span>Personalized Demographic Adjustment <span className="rounded bg-purple-100 px-1 font-bold">{assignedGender || 'Other'} Plinko bucket</span></span><span className="font-bold">+{formatINR(demographicTax)}</span></div>
+                {careSelected && <div className="mb-1 flex justify-between text-xs text-gray-600"><span>Care+ Extended Warranty</span><span>+₹299</span></div>}
+                {couponScamTriggered && <div className="mb-1 flex justify-between text-xs font-bold text-emerald-700"><span>SCAM2026 promotional adjustment (+50%)</span><span>+{formatINR(couponFee)}</span></div>}
                 <div className="mb-3 flex justify-between border-t border-gray-200 pt-2 text-base font-extrabold text-gray-900">
                   <span>Total Regret</span>
-                  <span>{formatINR(cartSubtotal + 49)}</span>
+                  <span>{formatINR(cartTotal)}</span>
                 </div>
                 <button
                   type="button"
@@ -974,6 +1174,7 @@ export function StorefrontPage() {
                   <span className="text-gray-500">DEMOGRAPHIC:</span>
                   <span className="font-bold">{assignedAgeBracket}</span>
                 </div>
+                <div className="flex justify-between"><span className="text-gray-500">ASSIGNED BY GRAVITY:</span><span className="font-bold">{receiptData.assignedGender}</span></div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">PHONE:</span>
                   <span className="font-bold">{phoneNumber}</span>
@@ -997,6 +1198,9 @@ export function StorefrontPage() {
                     <span>Convenience Discomfort Fee</span>
                     <span>₹{receiptData.convenienceDiscomfortFee}</span>
                   </div>
+                  <div className="flex justify-between text-[11px] text-gray-600"><span>Demographic Tax ({receiptData.assignedGender})</span><span>+{formatINR(receiptData.demographicTax)}</span></div>
+                  {receiptData.careFee > 0 && <div className="flex justify-between text-[11px] text-gray-600"><span>Care+ Extended Warranty</span><span>+{formatINR(receiptData.careFee)}</span></div>}
+                  {receiptData.couponFee > 0 && <div className="flex justify-between text-[11px] text-gray-600"><span>SCAM2026 “Discount”</span><span>+{formatINR(receiptData.couponFee)}</span></div>}
                 </div>
                 <div className="mt-2 flex justify-between border-t border-gray-300 pt-1.5 text-sm font-extrabold">
                   <span>TOTAL CHARGED</span>
@@ -1007,6 +1211,7 @@ export function StorefrontPage() {
                     *Includes {formatINR(receiptData.surgeBonusPaid)} in pure hesitation surge taxes.
                   </p>
                 )}
+                {receiptData.saleCycles > 0 && <p className="mt-1 text-[10px] text-[#CC0C39]">*Chaos Sale reset {receiptData.saleCycles} time(s), raising base prices by 5% each time.</p>}
               </div>
 
               <div className="border-b-2 border-dashed border-gray-400 py-3">
@@ -1027,8 +1232,8 @@ export function StorefrontPage() {
                     <span className="font-bold">{rotarySlips}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Shuffled Keypad Misclicks/Wipes</span>
-                    <span className="font-bold">{keyboardMisclicks}</span>
+                    <span>Password Commitment Slips</span>
+                    <span className="font-bold">{passwordTugFailures}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>ToS Speeding Violations (&gt;700 WPM)</span>
@@ -1038,6 +1243,12 @@ export function StorefrontPage() {
                     <span>Shy Submit Button Dodges</span>
                     <span className="font-bold">{shyButtonDodges}</span>
                   </div>
+                  <div className="flex justify-between"><span>Plinko Drops / Appeals</span><span className="font-bold">{receiptData.plinkoDrops}</span></div>
+                  <div className="flex justify-between"><span>Fan Nudges</span><span className="font-bold">{receiptData.fanNudges}</span></div>
+                  <div className="flex justify-between"><span>Coupon Attempts</span><span className="font-bold">{receiptData.couponAttempts}</span></div>
+                  <div className="flex justify-between"><span>Warranty Decline Attempts</span><span className="font-bold">{receiptData.warrantyDeclineAttempts}</span></div>
+                  <div className="flex justify-between"><span>Coupon Scam Triggered</span><span className="font-bold">{receiptData.couponScamTriggered ? 'YES (+50%)' : 'No'}</span></div>
+                  <div className="flex justify-between"><span>Final Demographic Tax</span><span className="font-bold">{formatINR(receiptData.demographicTax)}</span></div>
                 </div>
               </div>
 
@@ -1064,7 +1275,7 @@ export function StorefrontPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const text = `SCAMAZON RECEIPT OF SHAME (${receiptData.orderId})\nTotal: ${formatINR(receiptData.grandTotal)}\nLogin Time: ${formatDuration(elapsedLoginSeconds)}\nMaze Hits: ${mazeAttempts} | Rotary Slips: ${rotarySlips} | Keypad Misclicks: ${keyboardMisclicks} | ToS Violations: ${tosViolations} | Submit Dodges: ${shyButtonDodges}\nPatience Grade: ${patience.grade}`;
+                    const text = `SCAMAZON RECEIPT OF SHAME (${receiptData.orderId})\nTotal: ${formatINR(receiptData.grandTotal)}\nAssigned Gender: ${receiptData.assignedGender} | Plinko Drops: ${receiptData.plinkoDrops}\nDemographic Tax: ${formatINR(receiptData.demographicTax)} | Coupon Scam: ${receiptData.couponScamTriggered ? 'YES' : 'No'} (+${formatINR(receiptData.couponFee)})\nLogin Time: ${formatDuration(elapsedLoginSeconds)}\nMaze Hits: ${mazeAttempts} | Rotary Slips: ${rotarySlips} | Password Commitment Slips: ${passwordTugFailures} | ToS Violations: ${tosViolations} | Submit Dodges: ${shyButtonDodges}\nPatience Grade: ${patience.grade}`;
                     navigator.clipboard?.writeText(text);
                     setCopiedReceipt(true);
                   }}
@@ -1084,7 +1295,7 @@ export function StorefrontPage() {
                     type="button"
                     onClick={() => {
                       setReceiptData(null);
-                      resetSession();
+                      restartSession();
                     }}
                     className="inline-flex items-center justify-center gap-1 rounded bg-[#FFD814] py-2 text-xs font-bold text-gray-900 hover:bg-[#F7CA00]"
                   >

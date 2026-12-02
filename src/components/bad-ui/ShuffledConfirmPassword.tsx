@@ -1,211 +1,184 @@
-import { useEffect, useState } from 'react';
-import { AlertOctagon, CheckCircle2, Delete, Keyboard, Lock } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { CheckCircle2, LockKeyhole, MousePointer2, ShieldAlert, Zap } from 'lucide-react';
 import { useFrustration } from '@/context/FrustrationContext';
 
 interface ShuffledConfirmPasswordProps {
   password: string;
   passwordValid: boolean;
-  value: string;
-  onChange: (val: string) => void;
   onValidChange: (valid: boolean) => void;
 }
 
-const BASE_KEYS = [
-  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
-  'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
-  'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l',
-  'z', 'x', 'c', 'v', 'b', 'n', 'm',
-  '!', '@', '#', '$', '%', '^', '&', '*', '_', '-', '.', ' ',
-  'BACKSPACE',
-];
+const WALL = 80;
+const REQUIRED_BOOSTS = 5;
 
-function shuffleArray<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+export function ShuffledConfirmPassword({ password, passwordValid, onValidChange }: ShuffledConfirmPasswordProps) {
+  const { recordStart, incrementPasswordTugFailures, passwordTugFailures } = useFrustration();
+  const [progress, setProgress] = useState(0);
+  const [atWall, setAtWall] = useState(false);
+  const [boosts, setBoosts] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [message, setMessage] = useState('');
+  const heldRef = useRef(false);
+  const lockedRef = useRef(false);
+  const wallRef = useRef(false);
+  const progressRef = useRef(0);
+  const boostsRef = useRef(0);
+  const pointerIdRef = useRef<number | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const lastFrameRef = useRef(0);
 
-export function ShuffledConfirmPassword({
-  password,
-  passwordValid,
-  value,
-  onChange,
-  onValidChange,
-}: ShuffledConfirmPasswordProps) {
-  const { recordStart, incrementKeyboardMisclicks, keyboardMisclicks } = useFrustration();
-  const [keys, setKeys] = useState<string[]>(() => shuffleArray(BASE_KEYS));
-  const [uppercase, setUppercase] = useState(true);
-  const [eyeAlert, setEyeAlert] = useState<string | null>(null);
-  const [unlockedEdit, setUnlockedEdit] = useState(false);
+  const stopFrame = useCallback(() => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+  }, []);
 
-  const isMatch = passwordValid && value.length > 0 && value === password;
+  const failHold = useCallback(() => {
+    if (!heldRef.current || lockedRef.current) return;
+    heldRef.current = false;
+    pointerIdRef.current = null;
+    stopFrame();
+    progressRef.current = 0;
+    boostsRef.current = 0;
+    wallRef.current = false;
+    setHolding(false);
+    setProgress(0);
+    setBoosts(0);
+    setAtWall(false);
+    setMessage('Commitment failed! You let go too soon.');
+    incrementPasswordTugFailures();
+  }, [incrementPasswordTugFailures, stopFrame]);
+
+  const lockIn = useCallback(() => {
+    lockedRef.current = true;
+    heldRef.current = false;
+    pointerIdRef.current = null;
+    stopFrame();
+    progressRef.current = 100;
+    setProgress(100);
+    setHolding(false);
+    setLocked(true);
+    setMessage('Password Locked In Against Its Will');
+    onValidChange(true);
+  }, [onValidChange, stopFrame]);
+
+  const boost = useCallback(() => {
+    if (!heldRef.current || !wallRef.current || lockedRef.current) return;
+    const next = boostsRef.current + 1;
+    boostsRef.current = next;
+    setBoosts(next);
+    if (next >= REQUIRED_BOOSTS) {
+      lockIn();
+    } else {
+      progressRef.current = Math.min(99, WALL + next * 5);
+      setProgress(progressRef.current);
+      setMessage(`${REQUIRED_BOOSTS - next} more boost${REQUIRED_BOOSTS - next === 1 ? '' : 's'} to defeat doubt!`);
+    }
+  }, [lockIn]);
 
   useEffect(() => {
-    if (isMatch) setUnlockedEdit(false);
-  }, [isMatch]);
+    const handlePointerEnd = (event: PointerEvent) => {
+      if (event.pointerId === pointerIdRef.current) failHold();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || !heldRef.current) return;
+      event.preventDefault();
+      if (!event.repeat) boost();
+    };
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', failHold);
+    return () => {
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', failHold);
+      stopFrame();
+    };
+  }, [boost, failHold, stopFrame]);
 
   useEffect(() => {
-    onValidChange(isMatch);
-  }, [isMatch, onValidChange]);
+    heldRef.current = false;
+    lockedRef.current = false;
+    wallRef.current = false;
+    progressRef.current = 0;
+    boostsRef.current = 0;
+    pointerIdRef.current = null;
+    stopFrame();
+    setProgress(0);
+    setBoosts(0);
+    setAtWall(false);
+    setHolding(false);
+    setLocked(false);
+    setMessage('');
+    onValidChange(false);
+  }, [password, passwordValid, onValidChange, stopFrame]);
 
-  const handleVirtualKey = (key: string) => {
+  const startHold = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!passwordValid || heldRef.current || lockedRef.current) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
     recordStart();
-    setEyeAlert(null);
+    heldRef.current = true;
+    pointerIdRef.current = event.pointerId;
+    lastFrameRef.current = performance.now();
+    setHolding(true);
+    setMessage('Hold steady. Scamazon is measuring your commitment.');
 
-    if (key === 'BACKSPACE') {
-      onChange(value.slice(0, -1));
-      setKeys(shuffleArray(BASE_KEYS));
-      return;
-    }
-
-    const char = uppercase && /^[a-z]$/.test(key) ? key.toUpperCase() : key;
-    const nextValue = value + char;
-    onChange(nextValue);
-    setKeys(shuffleArray(BASE_KEYS));
-
-    if (!password || !password.startsWith(nextValue)) {
-      incrementKeyboardMisclicks();
-      setEyeAlert('Wrong key! Use the shuffled Backspace key to fix it.');
-    }
-  };
-
-  const handleMouseLeave = () => {
-    // Only wipe if the user has started typing and has not completed a valid match yet
-    if (value.length > 0 && (!isMatch || unlockedEdit)) {
-      onChange('');
-      incrementKeyboardMisclicks();
-      setEyeAlert('Security Alert: Eye contact lost! Confirm password wiped.');
-      setKeys(shuffleArray(BASE_KEYS));
-    }
+    const tick = (now: number) => {
+      if (!heldRef.current || lockedRef.current) return;
+      const elapsed = Math.min(0.05, (now - lastFrameRef.current) / 1000);
+      lastFrameRef.current = now;
+      if (!wallRef.current) {
+        progressRef.current = Math.min(WALL, progressRef.current + elapsed * 40);
+        if (progressRef.current >= WALL) {
+          wallRef.current = true;
+          setAtWall(true);
+          setMessage('DOUBT DETECTED! Keep holding mouse + Mash SPACEBAR 5 times to force lock-in!');
+        }
+      } else if (boostsRef.current === 0) {
+        progressRef.current = Math.max(76, progressRef.current - elapsed * 4);
+      }
+      setProgress(progressRef.current);
+      frameRef.current = requestAnimationFrame(tick);
+    };
+    frameRef.current = requestAnimationFrame(tick);
   };
 
   return (
-    <div
-      onMouseLeave={handleMouseLeave}
-      className={`rounded-md border-2 bg-white p-4 shadow-sm transition-colors ${
-        eyeAlert ? 'animate-shake border-[#CC0C39] bg-red-50/30' : 'border-gray-200'
-      }`}
-    >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <label htmlFor="scam-confirm-password" className="text-sm font-bold text-gray-900">
-          4. Confirm Password (Anti-Muscle-Memory Keypad)
-        </label>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold text-gray-500">
-            Misclicks/Wipes: {keyboardMisclicks}
-          </span>
-          {isMatch ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-              <CheckCircle2 size={12} /> Confirmed
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700">
-              <Keyboard size={12} /> Virtual Only
-            </span>
-          )}
-        </div>
+    <section className={`rounded-md border-2 bg-white p-4 shadow-sm transition-colors ${locked ? 'border-emerald-400' : atWall ? 'border-[#CC0C39]' : 'border-gray-200'}`}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-gray-900">4. Confirm Password (Commitment Tug-of-War)</h2>
+        {locked ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"><CheckCircle2 size={13} /> Locked In</span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600"><ShieldAlert size={13} /> Slips: {passwordTugFailures}</span>
+        )}
       </div>
-
-      <input
-        id="scam-confirm-password"
-        type="text"
-        readOnly
-        value={value}
-        onKeyDown={(e) => {
-          e.preventDefault();
-          recordStart();
-          incrementKeyboardMisclicks();
-          setEyeAlert('Physical keyboard blocked! Use the shuffled keys below.');
-        }}
-        onPaste={(e) => {
-          e.preventDefault();
-          recordStart();
-          incrementKeyboardMisclicks();
-          setEyeAlert('Paste blocked! Nice try, copy-cat.');
-        }}
-        placeholder="Click keys below without leaving this box..."
-        className={`w-full rounded border-2 px-3 py-2 font-mono text-sm outline-none ${
-          isMatch
-            ? 'border-emerald-500 bg-emerald-50 font-bold text-emerald-900'
-            : value && password.startsWith(value)
-            ? 'border-[#FF9900] bg-amber-50/40'
-            : value
-            ? 'border-red-500 bg-red-50'
-            : 'border-gray-300 bg-gray-100'
-        }`}
-      />
-
-      {eyeAlert && (
-        <div className="mt-2 flex items-center gap-1.5 rounded border border-red-300 bg-red-100 px-2.5 py-1.5 text-xs font-bold text-red-800">
-          <AlertOctagon size={14} className="shrink-0" />
-          <span>{eyeAlert}</span>
+      <p className="mb-3 text-xs text-gray-600">{passwordValid ? 'Hold the button to build commitment. At the doubt wall, keep holding and hammer Space or tap Boost with another finger.' : 'Satisfy all 6 Moving Goalposts Password rules above to unlock this challenge.'}</p>
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="mb-1 flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
+          <span>{locked ? 'Commitment sealed' : atWall ? 'Doubt Meter 💦' : 'Commitment strength'}</span>
+          <span aria-live="polite" className="font-mono text-sm">{Math.floor(progress)}%</span>
+        </div>
+        <div className="relative h-6 overflow-hidden rounded-full border border-slate-300 bg-slate-200 shadow-inner" role="progressbar" aria-valuenow={Math.floor(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Password commitment progress">
+          <div className={`h-full rounded-full transition-[width] duration-75 ${locked ? 'bg-emerald-500' : atWall ? 'bg-gradient-to-r from-amber-500 to-rose-600' : 'bg-gradient-to-r from-[#FF9900] to-[#FFD814]'}`} style={{ width: `${progress}%` }} />
+          <div className="absolute inset-y-0 left-[80%] w-0.5 bg-[#CC0C39]" />
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] font-semibold text-slate-500"><span>0% • No commitment</span><span>80% • Doubt wall</span><span>100% • Locked</span></div>
+      </div>
+      {atWall && !locked && (
+        <div className="tug-doubt-shake mt-3 rounded border-2 border-rose-400 bg-rose-50 px-3 py-2 text-center text-xs font-extrabold text-rose-900" role="alert">
+          DOUBT DETECTED! Keep holding mouse + Mash SPACEBAR 5 times to force lock-in!
+          <span className="mt-1 block text-[11px]">💦 Doubt Meter resisting • {boosts}/{REQUIRED_BOOSTS} boosts</span>
         </div>
       )}
-
-      {isMatch && !unlockedEdit ? (
-        <div className="mt-3 flex items-center justify-between rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-          <span className="flex items-center gap-1.5 font-semibold">
-            <Lock size={14} /> Password confirmed & locked! It is now safe to move your cursor outside this box.
-          </span>
-          <button
-            type="button"
-            onClick={() => setUnlockedEdit(true)}
-            className="text-xs font-bold text-[#007185] underline"
-          >
-            Re-enter
-          </button>
-        </div>
-      ) : (
-        <div className="mt-3 rounded border border-gray-200 bg-gray-50 p-2.5">
-          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => setUppercase((u) => !u)}
-              className={`rounded px-2.5 py-1 font-bold transition-colors ${
-                uppercase
-                  ? 'bg-[#232F3E] text-[#FF9900]'
-                  : 'border border-gray-300 bg-white text-gray-700'
-              }`}
-            >
-              Shift: {uppercase ? 'UPPERCASE (A–Z)' : 'lowercase (a–z)'}
-            </button>
-            <span className="text-[11px] font-medium text-red-700">
-              ⚠ Keys shuffle after every click! Do NOT move mouse outside this box!
-            </span>
-          </div>
-
-          <div className="grid grid-cols-9 gap-1 sm:grid-cols-11">
-            {keys.map((k) => {
-              const display =
-                k === 'BACKSPACE'
-                  ? '⌫'
-                  : k === ' '
-                  ? '␣'
-                  : uppercase && /^[a-z]$/.test(k)
-                  ? k.toUpperCase()
-                  : k;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => handleVirtualKey(k)}
-                  title={k === 'BACKSPACE' ? 'Backspace' : k === ' ' ? 'Space' : display}
-                  className={`flex h-8 items-center justify-center rounded border text-xs font-bold shadow-sm transition-transform active:scale-95 ${
-                    k === 'BACKSPACE'
-                      ? 'border-red-300 bg-red-100 text-red-800 hover:bg-red-200'
-                      : 'border-gray-300 bg-white text-gray-900 hover:border-[#FF9900] hover:bg-amber-50'
-                  }`}
-                >
-                  {k === 'BACKSPACE' ? <Delete size={13} /> : display}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" disabled={!passwordValid || locked} onPointerDown={startHold} onContextMenu={(event) => event.preventDefault()} className={`min-h-11 flex-1 select-none rounded-full px-5 py-2.5 text-sm font-extrabold shadow transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${holding ? 'bg-[#CC0C39] text-white' : 'bg-[#FFD814] text-gray-900 hover:bg-[#F7CA00]'}`} style={{ touchAction: 'none' }}><MousePointer2 size={16} className="mr-1 inline" />{holding ? 'Keep Holding!' : locked ? 'Password Locked' : 'Hold to Lock In Password'}</button>
+        <button type="button" disabled={!atWall || !holding || locked} onClick={boost} className="min-h-11 rounded-full bg-[#232F3E] px-5 py-2.5 text-xs font-extrabold text-white shadow hover:bg-[#37475A] disabled:cursor-not-allowed disabled:opacity-40"><Zap size={14} className="mr-1 inline" />Boost!</button>
+      </div>
+      {message && <p role="status" className={`mt-3 flex items-center gap-1.5 text-xs font-bold ${locked ? 'text-emerald-800' : atWall ? 'text-[#CC0C39]' : 'text-slate-700'}`}>{locked && <LockKeyhole size={14} />}{message}</p>}
+    </section>
   );
 }

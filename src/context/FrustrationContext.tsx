@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { FrustrationState } from '@/types';
+import type { FrustrationState, GenderChoice } from '@/types';
 
 const STORAGE_KEY = 'scamazon_frustration_v1';
 
@@ -10,11 +10,20 @@ const defaultState: FrustrationState = {
   mazeAttempts: 0,
   rotarySlips: 0,
   keyboardMisclicks: 0,
+  passwordTugFailures: 0,
   tosViolations: 0,
   shyButtonDodges: 0,
+  plinkoDrops: 0,
+  fanNudges: 0,
+  warrantyDeclineAttempts: 0,
+  couponAttempts: 0,
+  productViewCounts: {},
+  couponScamTriggered: false,
   userEmail: '',
   emailTiltAngle: 0,
   assignedAgeBracket: '',
+  estimatedBirthYear: null,
+  assignedGender: '',
   phoneNumber: '',
 };
 
@@ -22,6 +31,8 @@ interface LoginPayload {
   userEmail: string;
   emailTiltAngle: number;
   assignedAgeBracket: string;
+  estimatedBirthYear: number | null;
+  assignedGender: GenderChoice;
   phoneNumber: string;
 }
 
@@ -30,8 +41,16 @@ interface FrustrationContextValue extends FrustrationState {
   incrementMazeAttempts: () => void;
   incrementRotarySlips: () => void;
   incrementKeyboardMisclicks: () => void;
+  incrementPasswordTugFailures: () => void;
   incrementTosViolations: () => void;
   incrementShyButtonDodges: () => void;
+  incrementPlinkoDrops: () => void;
+  incrementFanNudges: () => void;
+  incrementWarrantyDeclineAttempts: () => void;
+  incrementCouponAttempts: () => void;
+  incrementProductView: (productId: string) => void;
+  setAgeVerification: (badge: string, estimatedYear: number | null) => void;
+  markCouponScamTriggered: () => void;
   completeLogin: (payload: LoginPayload) => void;
   skipToStorefrontDemo: () => void;
   resetSession: () => void;
@@ -94,6 +113,14 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const incrementPasswordTugFailures = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      startTime: prev.startTime ?? Date.now(),
+      passwordTugFailures: prev.passwordTugFailures + 1,
+    }));
+  }, []);
+
   const incrementTosViolations = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -110,6 +137,32 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const incrementPlinkoDrops = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      startTime: prev.startTime ?? Date.now(),
+      plinkoDrops: prev.plinkoDrops + 1,
+    }));
+  }, []);
+
+  const incrementFanNudges = useCallback(() => setState((prev) => ({ ...prev, fanNudges: prev.fanNudges + 1 })), []);
+  const incrementWarrantyDeclineAttempts = useCallback(() => setState((prev) => ({ ...prev, warrantyDeclineAttempts: prev.warrantyDeclineAttempts + 1 })), []);
+  const incrementCouponAttempts = useCallback(() => setState((prev) => ({ ...prev, couponAttempts: prev.couponAttempts + 1 })), []);
+  const incrementProductView = useCallback((productId: string) => setState((prev) => ({
+    ...prev,
+    productViewCounts: { ...prev.productViewCounts, [productId]: (prev.productViewCounts?.[productId] ?? 0) + 1 },
+  })), []);
+  const setAgeVerification = useCallback((badge: string, estimatedYear: number | null) => {
+    setState((prev) => ({ ...prev, assignedAgeBracket: badge, estimatedBirthYear: estimatedYear }));
+  }, []);
+
+  const markCouponScamTriggered = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      couponScamTriggered: true,
+    }));
+  }, []);
+
   const completeLogin = useCallback((payload: LoginPayload) => {
     setState((prev) => {
       const now = Date.now();
@@ -121,6 +174,8 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
         userEmail: payload.userEmail,
         emailTiltAngle: payload.emailTiltAngle,
         assignedAgeBracket: payload.assignedAgeBracket,
+        estimatedBirthYear: payload.estimatedBirthYear,
+        assignedGender: payload.assignedGender,
         phoneNumber: payload.phoneNumber,
       };
     });
@@ -136,7 +191,9 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
         endTime: now,
         userEmail: prev.userEmail || 'demo.victim@scamazon.in',
         emailTiltAngle: prev.userEmail ? prev.emailTiltAngle : 15,
-        assignedAgeBracket: prev.assignedAgeBracket || 'Vintage Millennial (1990–1995)',
+        assignedAgeBracket: prev.assignedAgeBracket || 'Vintage Millennial (1992–2000)',
+        estimatedBirthYear: prev.estimatedBirthYear ?? 1996,
+        assignedGender: prev.assignedGender || 'Female',
         phoneNumber: prev.phoneNumber || '9876543210',
       };
     });
@@ -155,8 +212,13 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
     state.mazeAttempts +
     state.rotarySlips +
     state.keyboardMisclicks +
+    state.passwordTugFailures +
     state.tosViolations +
-    state.shyButtonDodges;
+    state.shyButtonDodges +
+    state.plinkoDrops +
+    state.fanNudges +
+    state.warrantyDeclineAttempts +
+    state.couponAttempts;
 
   const elapsedLoginSeconds = useMemo(() => {
     if (!state.startTime) return 0;
@@ -170,8 +232,16 @@ export function FrustrationProvider({ children }: { children: ReactNode }) {
     incrementMazeAttempts,
     incrementRotarySlips,
     incrementKeyboardMisclicks,
+    incrementPasswordTugFailures,
     incrementTosViolations,
     incrementShyButtonDodges,
+    incrementPlinkoDrops,
+    incrementFanNudges,
+    incrementWarrantyDeclineAttempts,
+    incrementCouponAttempts,
+    incrementProductView,
+    setAgeVerification,
+    markCouponScamTriggered,
     completeLogin,
     skipToStorefrontDemo,
     resetSession,

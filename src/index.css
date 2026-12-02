@@ -18,3 +18,22 @@
   background-size: 14px 14px;
   background-repeat: repeat-x;
 }
+
+@keyframes coupon-fall {
+  from { transform: translateY(-15px) rotate(0deg); opacity: 1; }
+  to { transform: translateY(110px) rotate(540deg); opacity: 0; }
+}
+
+.coupon-confetti {
+  animation: coupon-fall 1.8s ease-in infinite;
+}
+
+@keyframes tug-doubt-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px) rotate(-0.4deg); }
+  75% { transform: translateX(2px) rotate(0.4deg); }
+}
+
+.tug-doubt-shake {
+  animation: tug-doubt-shake 0.18s infinite;
+}

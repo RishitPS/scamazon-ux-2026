@@ -8,6 +8,8 @@ import { ShuffledConfirmPassword } from '@/components/bad-ui/ShuffledConfirmPass
 import { AgeTriviaSelector } from '@/components/bad-ui/AgeTriviaSelector';
 import { SpeedLockedToS } from '@/components/bad-ui/SpeedLockedToS';
 import { ShySubmitButton } from '@/components/bad-ui/ShySubmitButton';
+import { PlinkoGenderSelector } from '@/components/bad-ui/PlinkoGenderSelector';
+import type { GenderChoice } from '@/types';
 
 export function LoginPage() {
   const {
@@ -27,10 +29,11 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [passwordValid, setPasswordValid] = useState(false);
 
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [confirmValid, setConfirmValid] = useState(false);
 
   const [ageBracket, setAgeBracket] = useState('');
+  const [estimatedBirthYear, setEstimatedBirthYear] = useState<number | null>(null);
+  const [gender, setGender] = useState<GenderChoice>('');
   const [tosAgreed, setTosAgreed] = useState(false);
 
   const [liveSeconds, setLiveSeconds] = useState(0);
@@ -52,6 +55,7 @@ export function LoginPage() {
   if (!passwordValid) missingItems.push('Password Rules');
   if (!confirmValid) missingItems.push('Confirm Password');
   if (!ageBracket) missingItems.push('Age Trivia');
+  if (!gender) missingItems.push('Gender Plinko');
   if (!tosAgreed) missingItems.push('Terms of Service');
 
   const allValid = missingItems.length === 0;
@@ -61,6 +65,8 @@ export function LoginPage() {
       userEmail: email.trim(),
       emailTiltAngle,
       assignedAgeBracket: ageBracket,
+      estimatedBirthYear,
+      assignedGender: gender,
       phoneNumber,
     });
   };
@@ -108,7 +114,7 @@ export function LoginPage() {
               Scamazon Prime VIP Sign-Up &amp; Login
             </h1>
             <p className="mt-1 text-xs text-gray-600 sm:text-sm">
-              Complete all 6 ultra-secure human verification challenges to unlock Earth&apos;s Least Customer-Centric
+              Complete all 7 ultra-secure human verification challenges to unlock Earth&apos;s Least Customer-Centric
               Storefront.
             </p>
           </div>
@@ -130,19 +136,19 @@ export function LoginPage() {
 
             <MovingGoalpostsPassword
               value={password}
-              onChange={setPassword}
+              onChange={(next) => { setPassword(next); setConfirmValid(false); }}
               onValidChange={setPasswordValid}
             />
 
             <ShuffledConfirmPassword
               password={password}
               passwordValid={passwordValid}
-              value={confirmPassword}
-              onChange={setConfirmPassword}
               onValidChange={setConfirmValid}
             />
 
-            <AgeTriviaSelector value={ageBracket} onChange={setAgeBracket} />
+            <AgeTriviaSelector value={ageBracket} onChange={(badge, year) => { setAgeBracket(badge); setEstimatedBirthYear(year); }} />
+
+            <PlinkoGenderSelector value={gender} onChange={setGender} />
 
             <SpeedLockedToS agreed={tosAgreed} onAgreedChange={setTosAgreed} />
 
