@@ -110,7 +110,7 @@ export function SpeedLockedToS({ agreed, onAgreedChange }: SpeedLockedToSProps) 
       <div
         ref={scrollBoxRef}
         onScroll={handleScroll}
-        className="h-48 overflow-y-auto rounded border border-gray-300 bg-gray-50 p-3 text-xs leading-relaxed text-gray-700"
+        className="h-36 overflow-y-auto rounded border border-gray-300 bg-gray-50 p-3 text-xs leading-relaxed text-gray-700"
       >
         {TOS_SECTIONS.map((sec) => (
           <div key={sec.title} className="mb-3">

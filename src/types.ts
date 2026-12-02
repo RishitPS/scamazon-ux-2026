@@ -6,7 +6,7 @@ export interface Product {
   basePrice: number;
   originalPrice: number;
   rating: number;
-  reviewCount: number;
+  ratingLabel: string;
   category: string;
   icon: LucideIcon;
   iconClass: string;

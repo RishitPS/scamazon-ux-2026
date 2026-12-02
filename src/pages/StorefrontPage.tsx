@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
   Award,
   Check,
   Clock,
@@ -23,6 +24,8 @@ import {
 import { categories, formatINR, products } from '@/data/products';
 import { useFrustration } from '@/context/FrustrationContext';
 import type { CartItem, Product } from '@/types';
+
+type SortMode = 'featured' | 'price-desc' | 'price-asc' | 'rating';
 
 const GUILT_MESSAGES = [
   "Are you sure? Removing this cancels a billionaire's yacht upgrade.",
@@ -71,8 +74,8 @@ function MiniPhoneRevealModal({
       setSpinPct(0);
       return;
     }
-    const angle = Math.atan2(dy, dx); // -PI..PI
-    const normalized = (angle + Math.PI) / (Math.PI * 2); // 0..1
+    const angle = Math.atan2(dy, dx);
+    const normalized = (angle + Math.PI) / (Math.PI * 2);
     const pct = Math.min(100, Math.max(spinPct, Math.round(normalized * 100)));
     setSpinPct(pct);
     if (pct >= 85) {
@@ -161,7 +164,21 @@ export function StorefrontPage() {
   } = useFrustration();
 
   const [selectedCategory, setSelectedCategory] = useState('All Departments');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [effectiveSearch, setEffectiveSearch] = useState('');
+  const [autocorrectBanner, setAutocorrectBanner] = useState<{
+    original: string;
+    correctedTo: string;
+  } | null>(null);
+  const [bypassAutocorrect, setBypassAutocorrect] = useState(false);
+
+  const [sortMode, setSortMode] = useState<SortMode>('featured');
+  const [showCheapConfirm, setShowCheapConfirm] = useState(false);
+  const [holdingCheap, setHoldingCheap] = useState(false);
+  const [cheapGraceUntil, setCheapGraceUntil] = useState(0);
+  const [sortNotice, setSortNotice] = useState<string | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+
   const [surgeTicks, setSurgeTicks] = useState(0);
   const [nextSurgeIn, setNextSurgeIn] = useState(5);
 
@@ -172,11 +189,9 @@ export function StorefrontPage() {
   const [cartOpen, setCartOpen] = useState(false);
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
 
-  // Guilt-trip removal modal state
   const [guiltProductId, setGuiltProductId] = useState<string | null>(null);
   const [guiltHoverCount, setGuiltHoverCount] = useState(0);
 
-  // Thermal Receipt of Shame state
   const [receiptData, setReceiptData] = useState<{
     orderId: string;
     items: { name: string; qty: number; unitPrice: number }[];
@@ -201,13 +216,110 @@ export function StorefrontPage() {
   }, []);
 
   const surgeAmount = surgeTicks * 10;
-
   const priceFor = (product: Product) => product.basePrice + surgeAmount;
 
+  const mostExpensiveProduct = useMemo(() => {
+    return products.reduce((best, curr) => (curr.basePrice > best.basePrice ? curr : best), products[0]);
+  }, []);
+
+  // Broken Search Autocorrect: normal queries hijack to the most expensive item
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (!trimmed) {
+      setEffectiveSearch('');
+      setAutocorrectBanner(null);
+      setBypassAutocorrect(false);
+      return;
+    }
+
+    if (bypassAutocorrect) {
+      setEffectiveSearch(trimmed);
+      return;
+    }
+
+    if (trimmed.toLowerCase() === mostExpensiveProduct.name.toLowerCase()) {
+      setEffectiveSearch(trimmed);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (trimmed.length >= 2) {
+        setSearchInput(mostExpensiveProduct.name);
+        setEffectiveSearch(mostExpensiveProduct.name);
+        setAutocorrectBanner({
+          original: trimmed,
+          correctedTo: mostExpensiveProduct.name,
+        });
+      }
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput, bypassAutocorrect, mostExpensiveProduct.name]);
+
+  // Expire Cheapskate grace window and snap back to Price: High to Low
+  useEffect(() => {
+    if (!cheapGraceUntil) return;
+    const msLeft = cheapGraceUntil - Date.now();
+    if (msLeft <= 0) {
+      setCheapGraceUntil(0);
+      if (!holdingCheap && sortMode === 'price-asc') {
+        setSortMode('price-desc');
+        setSortNotice('Cheapskate grace expired! Reverted to Price: High to Low.');
+      }
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setCheapGraceUntil(0);
+      if (!holdingCheap && sortMode === 'price-asc') {
+        setSortMode('price-desc');
+        setSortNotice('Cheapskate grace expired! Reverted to Price: High to Low.');
+      }
+    }, msLeft);
+    return () => window.clearTimeout(id);
+  }, [cheapGraceUntil, holdingCheap, sortMode]);
+
+  const cheapConfirmedActive = holdingCheap || cheapGraceUntil > Date.now();
+
+  const handleSortChange = (next: SortMode) => {
+    if (next === 'price-asc' && !cheapConfirmedActive) {
+      setSortMode('price-desc');
+      setShowCheapConfirm(true);
+      setSortNotice(
+        'Sort reversed to High to Low! Hold down "Confirm I Am Cheap" to view budget items.'
+      );
+      return;
+    }
+    setSortNotice(null);
+    setSortMode(next);
+  };
+
+  const startHoldCheap = () => {
+    setHoldingCheap(true);
+    setSortMode('price-asc');
+    setSortNotice('Confirming cheapskate status... (hold for 0.8s to lock for 6s)');
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = window.setTimeout(() => {
+      setCheapGraceUntil(Date.now() + 6000);
+      setSortNotice('Cheapskate verified! Price: Low to High unlocked for 6 seconds.');
+    }, 800);
+  };
+
+  const endHoldCheap = () => {
+    setHoldingCheap(false);
+    if (holdTimerRef.current) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (cheapGraceUntil <= Date.now()) {
+      setSortMode('price-desc');
+      setSortNotice('Released too soon! Reversed back to Price: High to Low.');
+    }
+  };
+
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    const q = effectiveSearch.trim().toLowerCase();
+    const list = products.filter((p) => {
       const catMatch = selectedCategory === 'All Departments' || p.category === selectedCategory;
-      const q = searchQuery.trim().toLowerCase();
       const qMatch =
         !q ||
         p.name.toLowerCase().includes(q) ||
@@ -215,7 +327,18 @@ export function StorefrontPage() {
         p.category.toLowerCase().includes(q);
       return catMatch && qMatch;
     });
-  }, [selectedCategory, searchQuery]);
+
+    if (sortMode === 'price-desc') {
+      return [...list].sort((a, b) => b.basePrice - a.basePrice);
+    }
+    if (sortMode === 'price-asc') {
+      return [...list].sort((a, b) => a.basePrice - b.basePrice);
+    }
+    if (sortMode === 'rating') {
+      return [...list].sort((a, b) => b.rating - a.rating);
+    }
+    return list;
+  }, [selectedCategory, effectiveSearch, sortMode]);
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -313,7 +436,10 @@ export function StorefrontPage() {
             type="button"
             onClick={() => {
               setSelectedCategory('All Departments');
-              setSearchQuery('');
+              setSearchInput('');
+              setEffectiveSearch('');
+              setAutocorrectBanner(null);
+              setBypassAutocorrect(false);
             }}
             className="flex shrink-0 items-center gap-2 rounded px-1.5 py-1 hover:outline hover:outline-1 hover:outline-white/60"
           >
@@ -323,17 +449,47 @@ export function StorefrontPage() {
             </span>
           </button>
 
-          {/* Search bar */}
+          {/* Broken Auto-Correcting Search Bar */}
           <form
-            onSubmit={(e) => e.preventDefault()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = searchInput.trim();
+              if (!trimmed || bypassAutocorrect) return;
+              if (trimmed.toLowerCase() !== mostExpensiveProduct.name.toLowerCase()) {
+                setSearchInput(mostExpensiveProduct.name);
+                setEffectiveSearch(mostExpensiveProduct.name);
+                setAutocorrectBanner({
+                  original: trimmed,
+                  correctedTo: mostExpensiveProduct.name,
+                });
+              }
+            }}
             className="order-last flex w-full flex-1 overflow-hidden rounded-md sm:order-none sm:w-auto"
           >
             <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Scamazon (prices rising as you type)..."
+              value={searchInput}
+              onChange={(e) => {
+                setBypassAutocorrect(false);
+                setSearchInput(e.target.value);
+              }}
+              placeholder="Search Scamazon (auto-corrects to profit)..."
               className="min-w-0 flex-1 px-3 py-2 text-sm text-gray-900 outline-none"
             />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchInput('');
+                  setEffectiveSearch('');
+                  setAutocorrectBanner(null);
+                  setBypassAutocorrect(false);
+                }}
+                className="bg-white px-2 text-gray-400 hover:text-gray-700"
+              >
+                <X size={15} />
+              </button>
+            )}
             <button
               type="submit"
               aria-label="Search"
@@ -345,7 +501,6 @@ export function StorefrontPage() {
 
           {/* Weaponized User Credentials Badges */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            {/* Tilted Email Badge */}
             <div
               title={`Email preserved at ${emailTiltAngle.toFixed(1)}° tilt`}
               style={{ transform: `rotate(${emailTiltAngle}deg)` }}
@@ -356,7 +511,6 @@ export function StorefrontPage() {
               <span className="ml-1 text-[10px] text-[#FF9900]">({emailTiltAngle.toFixed(1)}°)</span>
             </div>
 
-            {/* Masked Phone Badge requiring mini-spin */}
             <button
               type="button"
               onClick={() => {
@@ -373,13 +527,11 @@ export function StorefrontPage() {
               )}
             </button>
 
-            {/* Age Trivia Bracket Badge */}
             <span className="hidden items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-bold text-emerald-300 lg:inline-flex">
               <Award size={12} /> {assignedAgeBracket}
             </span>
           </div>
 
-          {/* Cart Toggle */}
           <button
             type="button"
             onClick={() => setCartOpen(true)}
@@ -404,7 +556,7 @@ export function StorefrontPage() {
           </button>
         </div>
 
-        {/* Category Strip & Live Surge Clock */}
+        {/* Dynamic Category Strip & Live Surge Clock */}
         <nav className="bg-[#37475A]">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs sm:px-4">
             <div className="flex items-center gap-1 overflow-x-auto">
@@ -452,19 +604,94 @@ export function StorefrontPage() {
 
         {/* Product Grid */}
         <section className="rounded-sm border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2">
-            <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
-              <Zap size={18} className="text-[#FF9900]" />
-              {selectedCategory} ({filteredProducts.length} questionable items)
-            </h2>
-            <span className="flex items-center gap-1 text-xs font-semibold text-[#CC0C39]">
-              <Clock size={13} /> Prices ticking up live!
-            </span>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                <Zap size={18} className="text-[#FF9900]" />
+                {selectedCategory} ({filteredProducts.length} questionable items)
+              </h2>
+              <span className="flex items-center gap-1 text-xs font-semibold text-[#CC0C39]">
+                <Clock size={13} /> Prices ticking up live!
+              </span>
+            </div>
+
+            {/* Hostile Sort Bar */}
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="scam-sort" className="flex items-center gap-1 text-xs font-bold text-gray-700">
+                <ArrowUpDown size={13} /> Sort:
+              </label>
+              <select
+                id="scam-sort"
+                value={sortMode}
+                onChange={(e) => handleSortChange(e.target.value as SortMode)}
+                className="rounded border border-gray-300 bg-gray-50 px-2.5 py-1.5 text-xs font-semibold text-gray-900 outline-none focus:border-[#FF9900]"
+              >
+                <option value="featured">Featured Regrets</option>
+                <option value="price-desc">Price: High to Low (Preferred)</option>
+                <option value="price-asc">Price: Low to High (Shameless)</option>
+                <option value="rating">Bot Rating: Highest First</option>
+              </select>
+
+              {showCheapConfirm && (
+                <button
+                  type="button"
+                  onPointerDown={startHoldCheap}
+                  onPointerUp={endHoldCheap}
+                  onPointerLeave={() => {
+                    if (holdingCheap) endHoldCheap();
+                  }}
+                  onPointerCancel={endHoldCheap}
+                  className={`inline-flex select-none items-center gap-1.5 rounded border-2 px-2.5 py-1 text-xs font-bold transition-colors ${
+                    cheapConfirmedActive
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                      : 'border-[#CC0C39] bg-red-50 text-[#CC0C39] hover:bg-red-100'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    readOnly
+                    checked={cheapConfirmedActive}
+                    className="pointer-events-none h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Hold: Confirm I Am Cheap</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Search Autocorrect Banner */}
+          {autocorrectBanner && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <span>
+                <strong>Scamazon Autocorrect™:</strong> Replaced &ldquo;{autocorrectBanner.original}&rdquo; with
+                our most profitable item: <strong>{autocorrectBanner.correctedTo}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setBypassAutocorrect(true);
+                  setSearchInput(autocorrectBanner.original);
+                  setEffectiveSearch(autocorrectBanner.original);
+                  setAutocorrectBanner(null);
+                }}
+                className="font-bold text-[#007185] underline hover:text-[#C7511F]"
+              >
+                No, search &ldquo;{autocorrectBanner.original}&rdquo; anyway
+              </button>
+            </div>
+          )}
+
+          {/* Sort Reversal Notice */}
+          {sortNotice && (
+            <div className="mb-3 flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+              <AlertTriangle size={14} className="shrink-0" />
+              <span>{sortNotice}</span>
+            </div>
+          )}
 
           {filteredProducts.length === 0 ? (
             <div className="py-12 text-center text-sm text-gray-600">
-              No useless products matched &ldquo;{searchQuery}&rdquo;. Try clearing your search.
+              No useless products matched &ldquo;{effectiveSearch}&rdquo;. Try clearing your search.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -491,10 +718,10 @@ export function StorefrontPage() {
                       {product.name}
                     </h3>
 
-                    <div className="mt-1 flex items-center gap-1.5">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <RatingStars rating={product.rating} />
-                      <span className="text-xs text-[#007185]">
-                        {product.reviewCount.toLocaleString('en-IN')}
+                      <span className="text-[11px] font-medium text-[#007185]">
+                        {product.ratingLabel}
                       </span>
                     </div>
 
@@ -734,7 +961,7 @@ export function StorefrontPage() {
                 </p>
               </div>
 
-              <div className="border-b border-dashed border-gray-300 py-3 space-y-1 text-[11px]">
+              <div className="space-y-1 border-b border-dashed border-gray-300 py-3 text-[11px]">
                 <div className="flex justify-between">
                   <span className="text-gray-500">VICTIM EMAIL:</span>
                   <span className="font-bold">{userEmail}</span>
@@ -821,15 +1048,10 @@ export function StorefrontPage() {
                 <p className="mt-0.5 text-lg font-extrabold text-[#CC0C39]">{patience.grade}</p>
                 <p className="mt-1 text-[11px] text-gray-600">{patience.verdict}</p>
 
-                {/* Decorative thermal barcode */}
                 <div className="mx-auto mt-3 flex h-8 w-48 items-stretch justify-center gap-[2px] opacity-80">
                   {[2, 1, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 1, 2, 3, 1, 2, 1, 3, 2, 1, 2].map(
                     (w, i) => (
-                      <span
-                        key={i}
-                        className="bg-gray-900"
-                        style={{ width: `${w}px` }}
-                      />
+                      <span key={i} className="bg-gray-900" style={{ width: `${w}px` }} />
                     )
                   )}
                 </div>
@@ -866,7 +1088,7 @@ export function StorefrontPage() {
                     }}
                     className="inline-flex items-center justify-center gap-1 rounded bg-[#FFD814] py-2 text-xs font-bold text-gray-900 hover:bg-[#F7CA00]"
                   >
-                    <RotateCcw size={12} /> Restart Demo
+                    <RotateCcw size={12} /> Restart / Play Again
                   </button>
                 </div>
               </div>
